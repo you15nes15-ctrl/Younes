@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YSchat</title>
+<style>
+body{font-family:sans-serif;background:#0b141a;color:#e9edef;margin:0}
+#login{max-width:320px;margin:60px auto;padding:24px;background:#111b21;border-radius:12px}
+#login h2{text-align:center;color:#25d366;margin:0 0 14px}
+input{width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border:0;border-radius:8px;background:#2a3942;color:#fff}
+button{width:100%;padding:12px;border:0;border-radius:8px;background:#00a884;color:#fff;font-size:16px}
+#err{color:#f66;text-align:center}
+#chat{display:none;height:100vh;flex-direction:column;background:#0b141a}
+#head{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#202c33}
+#ava{width:40px;height:40px;border-radius:50%;background:#00a884;display:flex;align-items:center;justify-content:center;font-size:20px}
+#hname{font-weight:bold;font-size:16px}
+#hstat{font-size:12px;color:#8696a0}
+#msgs{flex:1;overflow-y:auto;padding:12px 6%}
+.m{max-width:78%;padding:6px 9px 4px;margin:4px 0;border-radius:8px;background:#202c33;clear:both;box-shadow:0 1px 1px #00000066;font-size:15px;line-height:1.45}
+.me{background:#005c4b;float:left;border-top-left-radius:0}
+.other{float:right;border-top-right-radius:0}
+.n{font-size:12px;color:#53bdeb;font-weight:bold}
+.meta{text-align:left;font-size:11px;color:#ffffff99;margin-top:2px}
+.ticks{color:#53bdeb}
+.del{width:auto;background:none;padding:2px 6px;font-size:14px}
+.m img,.m video{max-width:100%;border-radius:6px;display:block}
+.dl{display:block;text-align:center;margin-top:6px;padding:7px;background:#111b21;color:#53bdeb;border-radius:6px;text-decoration:none;font-size:13px}
+#bar{display:flex;gap:6px;padding:6px 8px;align-items:center;background:#0b141a}
+#txtwrap{flex:1;display:flex;align-items:center;background:#202c33;border-radius:24px;padding:2px 6px}
+#txt{flex:1;margin:0;background:transparent;border:0;outline:0;padding:10px 6px;font-size:16px}
+.ic{width:40px;height:40px;background:transparent;font-size:20px;padding:0;color:#8696a0}
+#sendbtn{width:48px;height:48px;border-radius:50%;background:#00a884;font-size:20px;padding:0;flex:none}
+</style>
+</head>
+<body>
+<div id="login">
+<h2>YSchat</h2>
+<input id="email" type="email" placeholder="الإيميل">
+<input id="pass" type="password" placeholder="كلمة السر">
+<input id="secret" type="password" placeholder="كلمة سر الشات المشتركة">
+<button onclick="login()">دخول</button>
+<p id="err"></p>
+</div>
+<div id="chat">
+<div id="head">
+<div id="ava">💖</div>
+<div>
+<div id="hname">my life</div>
+<div id="hstat">متصل الآن</div>
+</div>
+</div>
+<div id="msgs"></div>
+<div id="bar">
+<div id="txtwrap">
+<input id="txt" placeholder="الرسالة">
+<button class="ic" onclick="document.getElementById('file').click()">📎</button>
+<button class="ic" onclick="document.getElementById('photofile').click()">📷</button>
+<button class="ic" onclick="document.getElementById('videofile').click()">🎥</button>
+</div>
+<button id="sendbtn" onclick="send()">➤</button>
+<input id="photofile" type="file" accept="image/*" capture="environment" style="display:none">
+<input id="videofile" type="file" accept="video/*" capture="environment" style="display:none">
+<input id="file" type="file" accept="image/*,video/*" style="display:none">
+</div>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+firebase.initializeApp({apiKey:"AIzaSyCRXX-T-T49OLl__L8NJPBu1YOmQMn0Eng",authDomain:"yschat-97c2d.firebaseapp.com",databaseURL:"https://yschat-97c2d-default-rtdb.firebaseio.com",projectId:"yschat-97c2d",storageBucket:"yschat-97c2d.firebasestorage.app",messagingSenderId:"368590025843",appId:"1:368590025843:web:2c828a7096644bfab9a606"});
+const auth=firebase.auth(),db=firebase.database();
+let me="",key=null;
+const NAMES={"you15nes15@gmail.com":"my life"};
+const pending={};
+const els={};
+function nameOf(e){return e===me?"أنا":(NAMES[e]||e.split("@")[0])}
+function nowTime(){
+const d=new Date();let h=d.getHours(),m=d.getMinutes();
+const ap=h>=12?"م":"ص";h=h%12||12;
+return h+":"+(m<10?"0":"")+m+" "+ap;
+}
+async function makeKey(s){
+const enc=new TextEncoder();
+const base=await crypto.subtle.importKey("raw",enc.encode(s),"PBKDF2",false,["deriveKey"]);
+return crypto.subtle.deriveKey({name:"PBKDF2",salt:enc.encode("yschat"),iterations:100000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+function b64(buf){
+const u=new Uint8Array(buf);let s="";
+for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));
+return btoa(s);
+}
+function unb64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
+async function login(){
+const err=document.getElementById("err");err.textContent="";
+try{
+key=await makeKey(document.getElementById("secret").value);
+const u=await auth.signInWithEmailAndPassword(document.getElementById("email").value.trim(),document.getElementById("pass").value);
+me=u.user.email;
+document.getElementById("login").style.display="none";
+document.getElementById("chat").style.display="flex";
+listen();
+}catch(e){err.textContent=e.code+" | خطأ في الإيميل أو كلمة السر"}
+}
+async function encPush(type,mime,bytes){
+const iv=crypto.getRandomValues(new Uint8Array(12));
+const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv:iv},key,bytes);
+const payload=b64(ct),iv64=b64(iv);
+if(payload.length<4000000){
+const msg={from:me,type:type,mime:mime,iv:iv64};
+msg.data=payload;
+await db.ref("msgs").push(msg);
+return;
+}
+const gid="g"+Math.random().toString(36).slice(2);
+const total=Math.ceil(payload.length/3000000);
+for(let i=0;i<total;i++){
+document.getElementById("hstat").textContent="جاري إرسال الفيديو "+(i+1)+" من "+total;
+const msg={from:me,type:"chunk",kind:type,mime:mime,iv:iv64,gid:gid,idx:i,total:total};
+msg.data=payload.slice(i*3000000,(i+1)*3000000);
+await db.ref("msgs").push(msg);
+}
+document.getElementById("hstat").textContent="متصل الآن";
+}
+function bubble(from,keys){
+const d=document.createElement("div");
+d.className="m "+(from===me?"me":"other");
+d.innerHTML='<div class="n"></div><div>⏳</div><div class="meta"></div>';
+d.children[0].textContent=from===me?"":nameOf(from);
+d.children[2].innerHTML=(from===me?'<button class="del">🗑</button> ':"")+nowTime()+(from===me?' <span class="ticks">✓✓</span>':"");
+keys.forEach(k=>els[k]=d);
+if(from===me){
+d.querySelector(".del").onclick=async()=>{
+if(confirm("حذف الرسالة؟")){
+for(const k of keys)await db.ref("msgs/"+k).remove();
+d.remove();
+}
+};
+}
+const box=document.getElementById("msgs");
+box.appendChild(d);box.scrollTop=box.scrollHeight;
+return d;
+}
+async function show(d,type,mime,iv,payload){
+try{
+const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv)},key,unb64(payload));
+if(type==="image"||type==="video"){
+const url=URL.createObjectURL(new Blob([pt],{type:mime}));
+d.children[1].innerHTML=type==="image"?'<img src="'+url+'">':'<video controls src="'+url+'"></video>';
+const a=document.createElement("a");
+a.className="dl";a.href=url;
+a.download="YSchat_"+Math.random().toString(36).slice(2)+(type==="image"?".jpg":".mp4");
+a.textContent="⬇ حفظ";
+d.insertBefore(a,d.children[2]);
+}else d.children[1].textContent=new TextDecoder().decode(pt);
+}catch(e){d.children[1].textContent="🔒"}
+const box=document.getElementById("msgs");box.scrollTop=box.scrollHeight;
+}
+function listen(){
+db.ref("msgs").limitToLast(300).on("child_added",snap=>{
+const v=snap.val();
+if(v.type==="chunk"){
+if(!pending[v.gid])pending[v.gid]={d:bubble(v.from,[]),parts:[],got:0,keys:[]};
+const p=pending[v.gid];
+p.keys.push(snap.key);els[snap.key]=p.d;
+p.parts[v.idx]=v.data;p.got++;
+p.d.children[1].textContent="⏳ فيديو "+p.got+" من "+v.total;
+if(p.got===v.total){
+show(p.d,v.kind,v.mime,v.iv,p.parts.join(""));
+const btn=p.d.querySelector(".del");
+if(btn)btn.onclick=async()=>{
+if(confirm("حذف الرسالة؟")){
+for(const k of p.keys)await db.ref("msgs/"+k).remove();
+p.d.remove();
+}
+};
+delete pending[v.gid];
+}
+return;
+}
+show(bubble(v.from,[snap.key]),v.type,v.mime,v.iv,v.data);
+});
+db.ref("msgs").on("child_removed",snap=>{
+if(els[snap.key])els[snap.key].remove();
+});
+}
+async function send(){
+const t=document.getElementById("txt");
+if(!t.value.trim())return;
+await encPush("text","text/plain",new TextEncoder().encode(t.value));
+t.value="";
+}
+function shrink(file){
+return new Promise(res=>{
+const img=new Image();
+img.onload=()=>{
+const c=document.createElement("canvas");
+const r=Math.min(1,1280/Math.max(img.width,img.height));
+c.width=img.width*r;c.height=img.height*r;
+c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+c.toBlob(b=>b.arrayBuffer().then(res),"image/jpeg",0.8);
+};
+img.src=URL.createObjectURL(file);
+});
+}
+async function handleFile(e){
+const f=e.target.files[0];if(!f)return;
+if(f.size>25*1024*1024){alert("الملف كبير، خله أقل من 25 ميجا");return}
+try{
+if(f.type.startsWith("image/"))await encPush("image","image/jpeg",await shrink(f));
+else await encPush("video",f.type,await f.arrayBuffer());
+}catch(err){alert("ما انرسل: "+err.message)}
+e.target.value="";
+}
+document.getElementById("file").addEventListener("change",handleFile);
+document.getElementById("photofile").addEventListener("change",handleFile);
+document.getElementById("videofile").addEventListener("change",handleFile);
+document.getElementById("txt").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
+</script>
+</body>
+</html>
